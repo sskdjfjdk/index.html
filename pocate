@@ -1,0 +1,1045 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>실시간 위치 공유 & 포인트 상점</title>
+
+  <!-- Leaflet CSS -->
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+    crossorigin=""
+  />
+
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", sans-serif;
+      background: #111;
+    }
+
+    /* 전체 화면 지도 */
+    #map {
+      width: 100%;
+      height: 100dvh;
+      z-index: 1;
+    }
+
+    /* 상단 영역 (포인트/상점 + 상태 배너) */
+    .top-bar {
+      position: fixed;
+      top: max(12px, env(safe-area-inset-top));
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 1000;
+      width: min(520px, 94vw);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      pointer-events: none;
+    }
+
+    .hud-row {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      pointer-events: auto;
+    }
+
+    #point-badge {
+      background: rgba(17, 24, 39, 0.9);
+      color: #fde047;
+      padding: 9px 14px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 800;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+      backdrop-filter: blur(8px);
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+
+    #shop-btn {
+      background: #f59e0b;
+      color: #111827;
+      border: none;
+      padding: 9px 15px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 800;
+      cursor: pointer;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+      white-space: nowrap;
+    }
+
+    #shop-btn:active {
+      transform: scale(0.96);
+    }
+
+    #status-banner {
+      background: rgba(20, 20, 24, 0.88);
+      color: #fff;
+      padding: 8px 14px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+      backdrop-filter: blur(8px);
+      white-space: nowrap;
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      pointer-events: auto;
+    }
+
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #f59e0b;
+      flex-shrink: 0;
+    }
+
+    .status-dot.active {
+      background: #22c55e;
+      box-shadow: 0 0 8px #22c55e;
+    }
+
+    .status-dot.error {
+      background: #ef4444;
+    }
+
+    /* 내 위치로 이동 버튼 */
+    #recenter-btn {
+      position: fixed;
+      right: 16px;
+      bottom: calc(116px + env(safe-area-inset-bottom));
+      z-index: 1000;
+      width: 46px;
+      height: 46px;
+      border-radius: 50%;
+      border: none;
+      background: #ffffff;
+      color: #111827;
+      font-size: 20px;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    #recenter-btn:active {
+      transform: scale(0.94);
+    }
+
+    /* 하단 5초 롱프레스 버튼 영역 */
+    .bottom-controls {
+      position: fixed;
+      bottom: max(24px, env(safe-area-inset-bottom));
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 1000;
+      width: min(340px, 88vw);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+    }
+
+    #share-btn {
+      position: relative;
+      width: 100%;
+      height: 64px;
+      border: none;
+      border-radius: 18px;
+      background: #18181b;
+      color: #ffffff;
+      font-size: 16px;
+      font-weight: 700;
+      overflow: hidden;
+      cursor: pointer;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.32);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: transform 0.12s ease;
+    }
+
+    #share-btn:active {
+      transform: scale(0.98);
+    }
+
+    #share-btn:disabled {
+      background: #52525b;
+      color: #d4d4d8;
+      cursor: not-allowed;
+    }
+
+    #progress-fill {
+      position: absolute;
+      top: 0;
+      left: 0;
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #ef4444, #dc2626);
+      z-index: 1;
+      pointer-events: none;
+    }
+
+    #btn-label {
+      position: relative;
+      z-index: 2;
+      pointer-events: none;
+      letter-spacing: -0.2px;
+    }
+
+    /* 모달 공통 스타일 (권한 모달 & 상점 모달) */
+    .overlay-modal {
+      position: fixed;
+      inset: 0;
+      z-index: 2000;
+      background: rgba(15, 23, 42, 0.78);
+      backdrop-filter: blur(10px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+
+    .modal-card {
+      width: 100%;
+      max-width: 380px;
+      max-height: 86dvh;
+      overflow-y: auto;
+      background: #ffffff;
+      border-radius: 24px;
+      padding: 24px 20px;
+      text-align: center;
+      box-shadow: 0 20px 40px rgba(0, 0, 0, 0.35);
+    }
+
+    .modal-icon {
+      width: 54px;
+      height: 54px;
+      margin: 0 auto 14px;
+      border-radius: 16px;
+      background: #dcfce7;
+      color: #16a34a;
+      font-size: 26px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .modal-title {
+      font-size: 19px;
+      font-weight: 800;
+      color: #111827;
+      margin-bottom: 8px;
+    }
+
+    .modal-desc {
+      font-size: 13px;
+      line-height: 1.5;
+      color: #4b5563;
+      margin-bottom: 18px;
+      word-break: keep-all;
+    }
+
+    #allow-btn {
+      width: 100%;
+      height: 50px;
+      border: none;
+      border-radius: 14px;
+      background: #16a34a;
+      color: #ffffff;
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    /* 상점 스타일 */
+    #shop-modal {
+      display: none;
+    }
+
+    .shop-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+    }
+
+    .shop-point-box {
+      background: #fef9c3;
+      color: #854d0e;
+      border: 1px solid #fde047;
+      padding: 10px 14px;
+      border-radius: 14px;
+      font-size: 14px;
+      font-weight: 800;
+      margin-bottom: 14px;
+    }
+
+    .shop-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px;
+      border: 1px solid #e5e7eb;
+      border-radius: 16px;
+      margin-bottom: 10px;
+      text-align: left;
+    }
+
+    .shop-item-info strong {
+      display: block;
+      font-size: 14px;
+      color: #111827;
+      margin-bottom: 2px;
+    }
+
+    .shop-item-info span {
+      font-size: 12px;
+      color: #6b7280;
+    }
+
+    .buy-btn {
+      border: none;
+      border-radius: 12px;
+      padding: 10px 13px;
+      font-size: 12px;
+      font-weight: 800;
+      cursor: pointer;
+      white-space: nowrap;
+      background: #111827;
+      color: #ffffff;
+    }
+
+    .buy-btn:disabled {
+      background: #d1d5db;
+      color: #6b7280;
+      cursor: not-allowed;
+    }
+
+    #shop-message {
+      min-height: 20px;
+      font-size: 12px;
+      font-weight: 700;
+      color: #16a34a;
+      margin: 8px 0 12px;
+      word-break: keep-all;
+    }
+
+    .inventory-box {
+      background: #f9fafb;
+      border-radius: 14px;
+      padding: 10px 12px;
+      text-align: left;
+      font-size: 12px;
+      color: #374151;
+      margin-bottom: 14px;
+    }
+
+    .inventory-box strong {
+      display: block;
+      margin-bottom: 4px;
+      color: #111827;
+    }
+
+    #close-shop-btn {
+      width: 100%;
+      height: 44px;
+      border: none;
+      border-radius: 12px;
+      background: #e5e7eb;
+      color: #111827;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    /* 초록색 내 위치 마커 (나에게만 표시 + 펄스 애니메이션) */
+    .my-location-wrapper {
+      position: relative;
+      width: 24px;
+      height: 24px;
+    }
+
+    .my-location-pulse {
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      background: rgba(34, 197, 94, 0.45);
+      animation: pulseGreen 1.8s infinite ease-out;
+    }
+
+    .my-location-dot {
+      position: absolute;
+      top: 4px;
+      left: 4px;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #22c55e;
+      border: 3px solid #ffffff;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+    }
+
+    @keyframes pulseGreen {
+      0% {
+        transform: scale(0.8);
+        opacity: 0.9;
+      }
+      100% {
+        transform: scale(2.4);
+        opacity: 0;
+      }
+    }
+
+    /* 빨간색 공유 마커 + 남은 시간 라벨 */
+    .shared-marker-wrapper {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      transform: translate(-50%, -100%);
+    }
+
+    .marker-timer-badge {
+      background: rgba(17, 24, 39, 0.9);
+      color: #ffffff;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 6px;
+      border-radius: 6px;
+      margin-bottom: 4px;
+      white-space: nowrap;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .shared-red-dot {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background: #ef4444;
+      border: 3px solid #ffffff;
+      box-shadow: 0 0 12px rgba(239, 68, 68, 0.8), 0 3px 8px rgba(0, 0, 0, 0.35);
+    }
+  </style>
+</head>
+<body>
+
+  <!-- 첫 진입 위치 권한 안내 모달 -->
+  <div id="permission-modal" class="overlay-modal">
+    <div class="modal-card">
+      <div class="modal-icon">📍</div>
+      <div class="modal-title">위치 접근 권한 안내</div>
+      <p class="modal-desc">
+        주변에 내 위치를 공유하기 위해 위치 권한 허용이 필요합니다.
+      </p>
+      <button id="allow-btn" type="button">위치 권한 허용하기</button>
+    </div>
+  </div>
+
+  <!-- 포인트 상점 모달 (10포인트부터 구매 가능) -->
+  <div id="shop-modal" class="overlay-modal">
+    <div class="modal-card">
+      <div class="shop-header">
+        <div class="modal-title" style="margin-bottom:0;">🛒 포인트 상점</div>
+        <span style="font-size:12px; color:#6b7280; font-weight:700;">10P부터 구매</span>
+      </div>
+
+      <div id="shop-point-box" class="shop-point-box">보유 포인트: 0 P</div>
+
+      <div class="shop-item">
+        <div class="shop-item-info">
+          <strong>🥤 편의점 음료 쿠폰</strong>
+          <span>10 포인트 · 10P 달성 시 교환 가능</span>
+        </div>
+        <button class="buy-btn" data-item="편의점 음료 쿠폰" data-cost="10" type="button">구매 (10P)</button>
+      </div>
+
+      <div class="shop-item">
+        <div class="shop-item-info">
+          <strong>🍫 달콤한 간식 박스</strong>
+          <span>10 포인트 · 10P 달성 시 교환 가능</span>
+        </div>
+        <button class="buy-btn" data-item="달콤한 간식 박스" data-cost="10" type="button">구매 (10P)</button>
+      </div>
+
+      <div class="shop-item">
+        <div class="shop-item-info">
+          <strong>🎟️ VIP 스페셜 패스</strong>
+          <span>10 포인트 · 10P 달성 시 교환 가능</span>
+        </div>
+        <button class="buy-btn" data-item="VIP 스페셜 패스" data-cost="10" type="button">구매 (10P)</button>
+      </div>
+
+      <div id="shop-message"></div>
+
+      <div class="inventory-box">
+        <strong>내 보유 아이템</strong>
+        <div id="inventory-list">아직 구매한 아이템이 없습니다.</div>
+      </div>
+
+      <button id="close-shop-btn" type="button">닫기</button>
+    </div>
+  </div>
+
+  <!-- 상단 HUD & 상태 표시 바 -->
+  <div class="top-bar">
+    <div class="hud-row">
+      <div id="point-badge">⭐ 0 P</div>
+      <button id="shop-btn" type="button">🛍️ 상점 (10P~)</button>
+    </div>
+    <div id="status-banner">
+      <span id="status-dot" class="status-dot"></span>
+      <span id="status-text">위치 권한 대기 중...</span>
+    </div>
+  </div>
+
+  <!-- 지도 컨테이너 -->
+  <div id="map"></div>
+
+  <!-- 내 위치로 중심 이동 버튼 -->
+  <button id="recenter-btn" type="button" title="내 위치로 이동">🎯</button>
+
+  <!-- 하단 5초 롱프레스 버튼 -->
+  <div class="bottom-controls">
+    <button id="share-btn" type="button" disabled>
+      <div id="progress-fill"></div>
+      <span id="btn-label">GPS 위치 확인 중...</span>
+    </button>
+  </div>
+
+  <!-- Leaflet JS -->
+  <script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+    crossorigin=""
+  ></script>
+
+  <!-- Firebase & 앱 로직 -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import {
+      getFirestore,
+      collection,
+      addDoc,
+      onSnapshot
+    } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+    // =========================================================================
+    // [Firebase 설정값] 발급받은 firebaseConfig 값을 아래에 붙여넣으세요.
+    // =========================================================================
+    const firebaseConfig = {
+      apiKey: "AIzaSyBMNbcoreyFXjWhmecN6XSFHEdhIiWpMJI",
+      authDomain: "prilocat.firebaseapp.com",
+      databaseURL: "https://prilocat-default-rtdb.asia-southeast1.firebasedatabase.app",
+      projectId: "prilocat",
+      storageBucket: "prilocat.firebasestorage.app",
+      messagingSenderId: "927798839501",
+      appId: "1:927798839501:web:1e3cd12639e6d51d8c4184",
+      measurementId: "G-4HKP3EVSJH"
+    };
+    // =========================================================================
+
+    // Firebase 초기화
+    const app = initializeApp(firebaseConfig);
+    const db = getFirestore(app);
+    const markersCol = collection(db, "markers");
+
+    // 상수 설정
+    const HOLD_DURATION_MS = 5000;      // 5초 롱프레스
+    const EXPIRE_DURATION_MS = 300000;  // 5분 (300,000ms) 후 자동 소멸
+    const ZONE_RADIUS_METERS = 100;     // 빨간색 마커 주변 100m 연한 회색 범위
+    const SHOP_MIN_POINTS = 10;         // 상점 구매 최소 포인트
+
+    // 포인트 & 아이템 로컬 저장 키
+    const STORAGE_POINTS_KEY = "prilocate_points_v1";
+    const STORAGE_CLAIMED_KEY = "prilocate_claimed_markers_v1";
+    const STORAGE_ITEMS_KEY = "prilocate_items_v1";
+
+    let points = Number(localStorage.getItem(STORAGE_POINTS_KEY) || "0");
+    let claimedMarkerIds = new Set(JSON.parse(localStorage.getItem(STORAGE_CLAIMED_KEY) || "[]"));
+    let purchasedItems = JSON.parse(localStorage.getItem(STORAGE_ITEMS_KEY) || "[]");
+
+    // 위치/지도 상태 변수
+    let currentLat = null;
+    let currentLng = null;
+    let myMarker = null;
+    let hasCenteredOnce = false;
+
+    // 롱프레스 상태
+    let holdTimer = null;
+    let holdAnimFrame = null;
+    let holdStartTime = null;
+    let isHolding = false;
+
+    // Firestore 마커 및 100m 회색 원 레이어 관리
+    const activeDocs = new Map();     // docId -> { lat, lng, createdAt }
+    const markerLayers = new Map();   // docId -> L.Marker
+    const circleLayers = new Map();   // docId -> L.Circle (100m 연한 회색 범위)
+
+    // DOM 요소
+    const permissionModal = document.getElementById("permission-modal");
+    const allowBtn = document.getElementById("allow-btn");
+    const shopModal = document.getElementById("shop-modal");
+    const shopBtn = document.getElementById("shop-btn");
+    const closeShopBtn = document.getElementById("close-shop-btn");
+    const shopPointBox = document.getElementById("shop-point-box");
+    const shopMessage = document.getElementById("shop-message");
+    const inventoryList = document.getElementById("inventory-list");
+    const buyButtons = document.querySelectorAll(".buy-btn");
+    const pointBadge = document.getElementById("point-badge");
+    const statusDot = document.getElementById("status-dot");
+    const statusText = document.getElementById("status-text");
+    const recenterBtn = document.getElementById("recenter-btn");
+    const shareBtn = document.getElementById("share-btn");
+    const progressFill = document.getElementById("progress-fill");
+    const btnLabel = document.getElementById("btn-label");
+
+    // 지도 초기화
+    const map = L.map("map", {
+      zoomControl: false,
+      attributionControl: true
+    }).setView([35.8714, 128.6014], 15);
+
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 19,
+      attribution: "&copy; OpenStreetMap"
+    }).addTo(map);
+
+    // 초록색 내 위치 아이콘
+    const myGreenIcon = L.divIcon({
+      className: "",
+      html: `
+        <div class="my-location-wrapper">
+          <div class="my-location-pulse"></div>
+          <div class="my-location-dot"></div>
+        </div>
+      `,
+      iconSize: [24, 24],
+      iconAnchor: [12, 12]
+    });
+
+    function setStatus(type, message) {
+      statusDot.className = "status-dot";
+      if (type === "active") statusDot.classList.add("active");
+      if (type === "error") statusDot.classList.add("error");
+      statusText.textContent = message;
+    }
+
+    // =========================================================================
+    // 포인트 및 상점 UI 업데이트
+    // =========================================================================
+    function savePointState() {
+      localStorage.setItem(STORAGE_POINTS_KEY, String(points));
+      localStorage.setItem(STORAGE_CLAIMED_KEY, JSON.stringify([...claimedMarkerIds]));
+      localStorage.setItem(STORAGE_ITEMS_KEY, JSON.stringify(purchasedItems));
+    }
+
+    function renderShopAndPoints() {
+      pointBadge.textContent = `⭐ ${points} P`;
+      shopPointBox.textContent = `보유 포인트: ${points} P`;
+
+      buyButtons.forEach((btn) => {
+        const cost = Number(btn.dataset.cost || SHOP_MIN_POINTS);
+        btn.disabled = points < cost;
+      });
+
+      if (purchasedItems.length === 0) {
+        inventoryList.textContent = "아직 구매한 아이템이 없습니다.";
+      } else {
+        inventoryList.innerHTML = purchasedItems
+          .map((item) => `• ${item.name} (${item.date})`)
+          .join("<br>");
+      }
+    }
+
+    function openShop() {
+      shopMessage.textContent = "";
+      renderShopAndPoints();
+      shopModal.style.display = "flex";
+    }
+
+    function closeShop() {
+      shopModal.style.display = "none";
+    }
+
+    shopBtn.addEventListener("click", openShop);
+    closeShopBtn.addEventListener("click", closeShop);
+
+    buyButtons.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const itemName = btn.dataset.item;
+        const cost = Number(btn.dataset.cost || SHOP_MIN_POINTS);
+
+        if (points < cost) {
+          shopMessage.style.color = "#dc2626";
+          shopMessage.textContent = `${cost}포인트가 필요합니다! (현재 ${points}P)`;
+          return;
+        }
+
+        points -= cost;
+        const nowStr = new Date().toLocaleTimeString("ko-KR", {
+          hour: "2-digit",
+          minute: "2-digit"
+        });
+        purchasedItems.unshift({ name: itemName, date: nowStr });
+        savePointState();
+        renderShopAndPoints();
+
+        shopMessage.style.color = "#16a34a";
+        shopMessage.textContent = `'${itemName}' 구매 완료! (-${cost}P)`;
+      });
+    });
+
+    // 두 좌표(위도, 경도) 사이의 거리 계산 (미터 단위, Haversine 공식)
+    function getDistanceMeters(lat1, lng1, lat2, lng2) {
+      const R = 6371000;
+      const toRad = (deg) => (deg * Math.PI) / 180;
+      const dLat = toRad(lat2 - lat1);
+      const dLng = toRad(lng2 - lng1);
+      const a =
+        Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+        Math.cos(toRad(lat1)) *
+          Math.cos(toRad(lat2)) *
+          Math.sin(dLng / 2) *
+          Math.sin(dLng / 2);
+      const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+      return R * c;
+    }
+
+    // 빨간색 마커 100m 범위 진입 체크 -> +1 포인트 지급
+    function checkEnterRedZones() {
+      if (currentLat === null || currentLng === null) return;
+
+      let earnedNow = 0;
+      for (const [docId, data] of activeDocs.entries()) {
+        if (claimedMarkerIds.has(docId)) continue;
+
+        const dist = getDistanceMeters(currentLat, currentLng, data.lat, data.lng);
+        if (dist <= ZONE_RADIUS_METERS) {
+          claimedMarkerIds.add(docId);
+          points += 1;
+          earnedNow += 1;
+        }
+      }
+
+      if (earnedNow > 0) {
+        savePointState();
+        renderShopAndPoints();
+        setStatus("active", `100m 범위 진입! +${earnedNow}포인트 획득 (총 ${points}P)`);
+      }
+    }
+
+    // =========================================================================
+    // 위치 권한 요청 및 실시간 GPS 추적 시작
+    // =========================================================================
+    function startLocationTracking() {
+      permissionModal.style.display = "none";
+
+      if (!("geolocation" in navigator)) {
+        setStatus("error", "이 브라우저는 GPS 위치 기능을 지원하지 않습니다.");
+        return;
+      }
+
+      setStatus("waiting", "내 GPS 위치를 찾는 중...");
+
+      navigator.geolocation.watchPosition(
+        (pos) => {
+          currentLat = pos.coords.latitude;
+          currentLng = pos.coords.longitude;
+
+          if (!myMarker) {
+            myMarker = L.marker([currentLat, currentLng], {
+              icon: myGreenIcon,
+              zIndexOffset: 500
+            }).addTo(map);
+          } else {
+            myMarker.setLatLng([currentLat, currentLng]);
+          }
+
+          if (!hasCenteredOnce) {
+            map.setView([currentLat, currentLng], 16);
+            hasCenteredOnce = true;
+          }
+
+          setStatus("active", `내 위치 확인됨 · 보유 ${points}P`);
+
+          if (!isHolding) {
+            shareBtn.disabled = false;
+            btnLabel.textContent = "5초간 꾹 눌러 내 위치 공유";
+          }
+
+          // 이동할 때마다 100m 범위 진입 여부 확인
+          checkEnterRedZones();
+        },
+        (err) => {
+          console.error("GPS 오류:", err);
+          if (err.code === 1) {
+            setStatus("error", "위치 권한이 거부되었습니다. 브라우저 설정에서 허용해 주세요.");
+          } else if (err.code === 2) {
+            setStatus("error", "현재 위치 신호를 잡을 수 없습니다.");
+          } else {
+            setStatus("error", "위치 확인 시간이 초과되었습니다.");
+          }
+          shareBtn.disabled = true;
+          btnLabel.textContent = "위치 권한 필요";
+        },
+        {
+          enableHighAccuracy: true,
+          maximumAge: 3000,
+          timeout: 15000
+        }
+      );
+    }
+
+    allowBtn.addEventListener("click", startLocationTracking);
+
+    recenterBtn.addEventListener("click", () => {
+      if (currentLat !== null && currentLng !== null) {
+        map.flyTo([currentLat, currentLng], 16, { duration: 0.6 });
+      } else {
+        setStatus("waiting", "아직 내 위치 좌표를 받아오는 중입니다.");
+      }
+    });
+
+    // =========================================================================
+    // 하단 버튼 5초 롱프레스 로직
+    // =========================================================================
+    function resetHold() {
+      isHolding = false;
+      holdStartTime = null;
+      if (holdTimer) {
+        clearTimeout(holdTimer);
+        holdTimer = null;
+      }
+      if (holdAnimFrame) {
+        cancelAnimationFrame(holdAnimFrame);
+        holdAnimFrame = null;
+      }
+      progressFill.style.width = "0%";
+      if (currentLat !== null && currentLng !== null) {
+        shareBtn.disabled = false;
+        btnLabel.textContent = "5초간 꾹 눌러 내 위치 공유";
+      }
+    }
+
+    function updateHoldProgress() {
+      if (!isHolding || !holdStartTime) return;
+      const elapsed = Date.now() - holdStartTime;
+      const progress = Math.min(elapsed / HOLD_DURATION_MS, 1);
+      const remainingSec = Math.max((HOLD_DURATION_MS - elapsed) / 1000, 0).toFixed(1);
+
+      progressFill.style.width = `${progress * 100}%`;
+      btnLabel.textContent = `공유까지 ${remainingSec}초...`;
+
+      if (progress < 1) {
+        holdAnimFrame = requestAnimationFrame(updateHoldProgress);
+      }
+    }
+
+    async function completeShare() {
+      resetHold();
+
+      if (currentLat === null || currentLng === null) {
+        setStatus("error", "GPS 좌표가 없어 공유할 수 없습니다.");
+        return;
+      }
+
+      try {
+        shareBtn.disabled = true;
+        btnLabel.textContent = "위치 전송 중...";
+
+        await addDoc(markersCol, {
+          lat: currentLat,
+          lng: currentLng,
+          createdAt: Date.now()
+        });
+
+        setStatus("active", "빨간색 위치 + 100m 범위 공유됨! (5분간 유지)");
+        btnLabel.textContent = "공유 완료! (5분간 표시됨)";
+        setTimeout(() => {
+          if (!isHolding && currentLat !== null) {
+            shareBtn.disabled = false;
+            btnLabel.textContent = "5초간 꾹 눌러 내 위치 공유";
+          }
+        }, 1500);
+      } catch (error) {
+        console.error("Firestore 저장 오류:", error);
+        setStatus("error", "위치 공유 실패: Firestore 권한 또는 네트워크를 확인하세요.");
+        shareBtn.disabled = false;
+        btnLabel.textContent = "5초간 꾹 눌러 내 위치 공유";
+      }
+    }
+
+    function startHold(e) {
+      if (e.cancelable) e.preventDefault();
+      if (shareBtn.disabled || isHolding) return;
+      if (currentLat === null || currentLng === null) return;
+
+      isHolding = true;
+      holdStartTime = Date.now();
+      holdAnimFrame = requestAnimationFrame(updateHoldProgress);
+      holdTimer = setTimeout(completeShare, HOLD_DURATION_MS);
+    }
+
+    function cancelHold(e) {
+      if (e && e.cancelable) e.preventDefault();
+      if (isHolding) {
+        resetHold();
+      }
+    }
+
+    shareBtn.addEventListener("touchstart", startHold, { passive: false });
+    shareBtn.addEventListener("touchend", cancelHold);
+    shareBtn.addEventListener("touchcancel", cancelHold);
+    shareBtn.addEventListener("mousedown", startHold);
+    shareBtn.addEventListener("mouseup", cancelHold);
+    shareBtn.addEventListener("mouseleave", cancelHold);
+
+    // =========================================================================
+    // 빨간색 마커 & 100m 연한 회색 범위 실시간 표시 / 5분 자동 소멸
+    // =========================================================================
+    function formatRemainingTime(ms) {
+      const totalSec = Math.max(0, Math.ceil(ms / 1000));
+      const min = String(Math.floor(totalSec / 60)).padStart(2, "0");
+      const sec = String(totalSec % 60).padStart(2, "0");
+      return `${min}:${sec}`;
+    }
+
+    function createRedMarkerIcon(remainingMs) {
+      const timeLabel = formatRemainingTime(remainingMs);
+      return L.divIcon({
+        className: "",
+        html: `
+          <div class="shared-marker-wrapper">
+            <div class="marker-timer-badge">${timeLabel}</div>
+            <div class="shared-red-dot"></div>
+          </div>
+        `,
+        iconSize: [0, 0],
+        iconAnchor: [0, 0]
+      });
+    }
+
+    function removeMarkerAndCircle(docId) {
+      if (markerLayers.has(docId)) {
+        map.removeLayer(markerLayers.get(docId));
+        markerLayers.delete(docId);
+      }
+      if (circleLayers.has(docId)) {
+        map.removeLayer(circleLayers.get(docId));
+        circleLayers.delete(docId);
+      }
+    }
+
+    function syncMarkersOnMap() {
+      const now = Date.now();
+
+      for (const [docId, data] of activeDocs.entries()) {
+        const elapsed = now - data.createdAt;
+        const remaining = EXPIRE_DURATION_MS - elapsed;
+
+        if (remaining <= 0) {
+          removeMarkerAndCircle(docId);
+          activeDocs.delete(docId);
+        } else {
+          // 100m 연한 회색 범위 원 생성/유지
+          if (!circleLayers.has(docId)) {
+            const circle = L.circle([data.lat, data.lng], {
+              radius: ZONE_RADIUS_METERS,
+              color: "#9ca3af",
+              weight: 1.5,
+              fillColor: "#d1d5db",
+              fillOpacity: 0.28,
+              interactive: false
+            }).addTo(map);
+            circleLayers.set(docId, circle);
+          }
+
+          // 빨간색 마커 생성/시간 업데이트
+          if (!markerLayers.has(docId)) {
+            const marker = L.marker([data.lat, data.lng], {
+              icon: createRedMarkerIcon(remaining),
+              zIndexOffset: 1000
+            }).addTo(map);
+            markerLayers.set(docId, marker);
+          } else {
+            markerLayers.get(docId).setIcon(createRedMarkerIcon(remaining));
+          }
+        }
+      }
+
+      // 삭제된 문서 정리
+      for (const docId of [...markerLayers.keys(), ...circleLayers.keys()]) {
+        if (!activeDocs.has(docId)) {
+          removeMarkerAndCircle(docId);
+        }
+      }
+
+      // 마커가 생겼거나 갱신될 때도 100m 범위 내 여부 체크
+      checkEnterRedZones();
+    }
+
+    // Firestore 실시간 감지
+    onSnapshot(
+      markersCol,
+      (snapshot) => {
+        const now = Date.now();
+        activeDocs.clear();
+
+        snapshot.forEach((doc) => {
+          const data = doc.data();
+          if (
+            typeof data.lat === "number" &&
+            typeof data.lng === "number" &&
+            typeof data.createdAt === "number" &&
+            now - data.createdAt < EXPIRE_DURATION_MS
+          ) {
+            activeDocs.set(doc.id, {
+              lat: data.lat,
+              lng: data.lng,
+              createdAt: data.createdAt
+            });
+          }
+        });
+
+        syncMarkersOnMap();
+      },
+      (error) => {
+        console.error("실시간 구독 오류:", error);
+        setStatus("error", "DB 연결 오류: Firestore 데이터베이스가 생성되었는지 확인하세요.");
+      }
+    );
+
+    // 초기 포인트 표시 및 1초마다 마커/범위 갱신
+    renderShopAndPoints();
+    setInterval(syncMarkersOnMap, 1000);
+  </script>
+</body>
+</html>
